@@ -60,8 +60,8 @@ const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: 'function',
     function: {
-      name: 'get_monthly_trend',
-      description: 'Возвращает доходы и расходы по месяцам для анализа тренда',
+      name: 'get_recent_totals',
+      description: 'Возвращает суммарные доходы и расходы за последние N месяцев, без разбивки по месяцам',
       parameters: {
         type: 'object',
         properties: {
@@ -172,7 +172,7 @@ async function execGetSpendingByCategory(
   }))
 }
 
-async function execGetMonthlyTrend(userId: string, args: { months?: number | string }) {
+async function execGetRecentTotals(userId: string, args: { months?: number | string }) {
   const monthsCount = Math.min(Math.max(Number(args.months) || 3, 1), 24)
   const since = new Date()
   since.setMonth(since.getMonth() - monthsCount)
@@ -235,7 +235,7 @@ const spendingArgsSchema = z.object({
   dateTo: z.string().optional(),
   type: z.enum(['income', 'expense', 'incomes', 'expenses']),
 })
-const trendArgsSchema = z.object({
+const recentTotalsArgsSchema = z.object({
   months: z.union([z.number(), z.string()]).optional(),
 })
 const recentArgsSchema = z.object({
@@ -260,11 +260,11 @@ async function executeTool(userId: string, name: string, args: unknown) {
           ? await execGetSpendingByCategory(userId, parsed.data)
           : { error: 'Некорректные аргументы get_spending_by_category' }
       }
-      case 'get_monthly_trend': {
-        const parsed = trendArgsSchema.safeParse(args)
+      case 'get_recent_totals': {
+        const parsed = recentTotalsArgsSchema.safeParse(args)
         return parsed.success
-          ? await execGetMonthlyTrend(userId, parsed.data)
-          : { error: 'Некорректные аргументы get_monthly_trend' }
+          ? await execGetRecentTotals(userId, parsed.data)
+          : { error: 'Некорректные аргументы get_recent_totals' }
       }
       case 'get_recent_transactions': {
         const parsed = recentArgsSchema.safeParse(args)
@@ -310,7 +310,7 @@ function getSystemPrompt() {
 const TOOL_LABELS: Record<string, string> = {
   get_summary: 'Считаю баланс и итоги...',
   get_spending_by_category: 'Анализирую расходы по категориям...',
-  get_monthly_trend: 'Сравниваю динамику по месяцам...',
+  get_recent_totals: 'Считаю доходы и расходы за период...',
   get_recent_transactions: 'Ищу нужные операции...',
 }
 

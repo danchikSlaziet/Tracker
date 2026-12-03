@@ -30,7 +30,7 @@
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text-primary);
   outline: none;
   box-sizing: border-box;
@@ -54,7 +54,7 @@
   background-color: var(--bg-primary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  font-size: 13px;
+  font-size: 16px;
   color: var(--text-primary);
   outline: none;
   cursor: pointer;
@@ -94,7 +94,7 @@
   background-color: var(--bg-primary);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  font-size: 13px;
+  font-size: 16px;
   color: var(--text-primary);
   outline: none;
   cursor: pointer;

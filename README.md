@@ -16,9 +16,9 @@
 
 Операции можно добавить, удалить и отфильтровать. У существующей операции меняется только категория. Удаление операции стирает строку. У категории мягкое удаление: строка остаётся с `isDeleted`. Список операций догружается при прокрутке. Поиск ждёт паузу во вводе. Расходы по категориям показаны диаграммой.
 
-Ассистент ходит в Groq, модель `qwen/qwen3.8-27b`. Суммы считает PostgreSQL через четыре инструмента, в промпт вся таблица не кладётся. Ответ приходит частями по SSE, пока модель его пишет.
+Ассистент ходит в DeepSeek, модель `deepseek-flash`. Суммы считает PostgreSQL через четыре инструмента, в промпт вся таблица не кладётся. Ответ приходит частями по SSE, пока модель его пишет.
 
-PDF-выписку разбирает Gemini, модель `gemini-2.5-flash`. Пока запрос импорта не закончился, прогресс приходит по Socket.io.
+Текст PDF-выписки читается на сервере и уходит в ту же модель. Файл в API не кладётся. Пока запрос импорта не закончился, прогресс приходит по Socket.io.
 
 ## Как устроен репозиторий
 
@@ -41,12 +41,13 @@ npm workspaces:
 - [6. Тесты](docs/adr/0006-testing-strategy-vitest-and-playwright.md)
 - [7. Ассистент](docs/adr/0007-ai-assistant-agentic-loop-and-sse.md)
 - [8. Демо-вход](docs/adr/0008-demo-login-without-ai.md)
+- [9. Переход на DeepSeek](docs/adr/0009-switch-ai-to-deepseek.md)
 
 ## Стек
 
 Фронтенд: React 19, TypeScript, Vite, TanStack Query, Zustand, React Hook Form, Zod, CSS Modules, Recharts.
 
-Бэкенд: Node.js 22, Express, PostgreSQL, Prisma, Socket.io, Groq SDK, Gemini, Resend.
+Бэкенд: Node.js 22, Express, PostgreSQL, Prisma, Socket.io, DeepSeek, Resend.
 
 Тесты: Vitest, React Testing Library, Playwright. Линт: ESLint и Steiger.
 
@@ -72,7 +73,6 @@ DATABASE_URL="postgresql://login:password@localhost:5432/finance_tracker?schema=
 JWT_SECRET="local-dev-secret"
 PORT=3000
 CORS_ORIGIN="http://localhost:5173"
-GEMINI_MODEL="gemini-2.5-flash"
 ```
 
 Пустой `JWT_SECRET` не даст серверу стартовать. На проде секрет должен быть не короче 32 символов, локально хватает любой непустой строки.
@@ -80,11 +80,8 @@ GEMINI_MODEL="gemini-2.5-flash"
 Без ключей ниже сервер всё равно стартует, и демо-вход открывается.
 
 - `RESEND_API_KEY` отправляет письмо с кодом регистрации. Без него регистрация создаст пользователя, но письмо не уйдёт.
-- `GEMINI_API_KEY` нужен для импорта PDF. Без ключа импорт вернёт ошибку.
-- `GROQ_API_KEY` нужен для ассистента. Без ключа запрос к Groq не пройдёт.
+- `DEEPSEEK_API_KEY` нужен для ассистента и импорта PDF. Без ключа оба запроса вернут ошибку. Бэкенд ходит на `https://api.deepseek.com`.
 - `TELEGRAM_BOT_TOKEN` нужен только для входа через Telegram. Кнопки в интерфейсе нет. Если токен пустой, этот вход отвечает 503.
-
-`GEMINI_API_BASE_URL` и `GROQ_API_BASE_URL` — не ключи. Это адрес сервера, который принимает запрос вместо официального API. Оставь их пустыми: клиенты пойдут на адреса Gemini и Groq по умолчанию. Свой адрес пиши только если до этих API нет прямого доступа и запрос идёт через прокси.
 
 В `apps/frontend/.env`:
 
