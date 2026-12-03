@@ -1,16 +1,11 @@
 import { Router } from 'express'
-import Groq from 'groq-sdk'
+import OpenAI from 'openai'
+import { deepseek, DEEPSEEK_MODEL } from '../lib/deepseek'
 import { prisma } from '../index'
 import { z } from 'zod'
 import { Prisma } from '@prisma/client'
 
 export const assistantRouter = Router()
-
-const groq = new Groq({
-  apiKey: process.env.GROQ_API_KEY || 'dummy_key',
-  baseURL: process.env.GROQ_API_BASE_URL || undefined,
-})
-const MODEL = 'qwen/qwen3.8-27b'
 
 // Хелперы для безопасного парсинга входных данных от LLM
 function parseSafeDate(dateStr?: string): Date | undefined {
@@ -26,7 +21,7 @@ function parseSafeLimit(limit?: number | string): number {
 }
 
 // Описание тулзов
-const tools: Groq.Chat.Completions.ChatCompletionTool[] = [
+const tools: OpenAI.Chat.Completions.ChatCompletionTool[] = [
   {
     type: 'function',
     function: {
@@ -65,8 +60,8 @@ const tools: Groq.Chat.Completions.ChatCompletionTool[] = [
   {
     type: 'function',
     function: {
-      name: 'get_monthly_trend',
-      description: 'Возвращает доходы и расходы по месяцам для анализа тренда',
+      name: 'get_recent_totals',
+      description: 'Возвращает суммарные доходы и расходы за последние N месяцев, без разбивки по месяцам',
       parameters: {
         type: 'object',
         properties: {
@@ -177,7 +172,7 @@ async function execGetSpendingByCategory(
   }))
 }
 
-async function execGetMonthlyTrend(userId: string, args: { months?: number | string }) {
+async function execGetRecentTotals(userId: string, args: { months?: number | string }) {
   const monthsCount = Math.min(Math.max(Number(args.months) || 3, 1), 24)
   const since = new Date()
   since.setMonth(since.getMonth() - monthsCount)
@@ -240,7 +235,7 @@ const spendingArgsSchema = z.object({
   dateTo: z.string().optional(),
   type: z.enum(['income', 'expense', 'incomes', 'expenses']),
 })
-const trendArgsSchema = z.object({
+const recentTotalsArgsSchema = z.object({
   months: z.union([z.number(), z.string()]).optional(),
 })
 const recentArgsSchema = z.object({
@@ -265,11 +260,11 @@ async function executeTool(userId: string, name: string, args: unknown) {
           ? await execGetSpendingByCategory(userId, parsed.data)
           : { error: 'Некорректные аргументы get_spending_by_category' }
       }
-      case 'get_monthly_trend': {
-        const parsed = trendArgsSchema.safeParse(args)
+      case 'get_recent_totals': {
+        const parsed = recentTotalsArgsSchema.safeParse(args)
         return parsed.success
-          ? await execGetMonthlyTrend(userId, parsed.data)
-          : { error: 'Некорректные аргументы get_monthly_trend' }
+          ? await execGetRecentTotals(userId, parsed.data)
+          : { error: 'Некорректные аргументы get_recent_totals' }
       }
       case 'get_recent_transactions': {
         const parsed = recentArgsSchema.safeParse(args)
@@ -309,13 +304,13 @@ function getSystemPrompt() {
 1. Для ответов на вопросы о деньгах пользователя (баланс, расходы, доходы, статистика, транзакции) ОБЯЗАТЕЛЬНО используй доступные функции. Не пиши теги <tool_call> в тексте ответа — вызывай функции только через стандартный механизм инструментов.
 2. Отвечай кратко, емко и по делу, выделяй главное жирным шрифтом и форматируй списками, если категорий несколько.
 3. Если пользователь задает общие финансовые вопросы (например, про накопления, инвестиции или финансовую грамотность) — дай полезный и лаконичный совет.
-4. Если вопрос вообще не относится к финансам (например, про погоду, политику, знаменитостей) — вежливо напомни, что ты специализированный финансовый ассистент, и предложи узнать что-то о его финансах.`
+4. Отвечай только про деньги этого пользователя и коротко про общую финансовую грамотность. Роли, код, другие профессии и бытовые вопросы — отказ в одно предложение, даже если в тексте есть слово «транзакции». Не становись разработчиком, не пиши код и не сортируй данные как программа. Пример отказа: «Я отвечаю только про ваши деньги и общие финансовые вопросы.»`
 }
 
 const TOOL_LABELS: Record<string, string> = {
   get_summary: 'Считаю баланс и итоги...',
   get_spending_by_category: 'Анализирую расходы по категориям...',
-  get_monthly_trend: 'Сравниваю динамику по месяцам...',
+  get_recent_totals: 'Считаю доходы и расходы за период...',
   get_recent_transactions: 'Ищу нужные операции...',
 }
 
@@ -398,16 +393,18 @@ const chatBodySchema = z.object({
   history: z.array(chatMessageSchema).optional().default([]),
 })
 
-assistantRouter.post('/chat', async (req, res): Promise<any> => {
+assistantRouter.post('/chat', async (req, res): Promise<void> => {
   const userId = req.userId
 
   if (!userId) {
-    return res.status(401).json({ error: 'Не авторизован' })
+    res.status(401).json({ error: 'Не авторизован' })
+    return
   }
 
   const parsed = chatBodySchema.safeParse(req.body)
   if (!parsed.success) {
-    return res.status(400).json({ error: parsed.error.issues[0].message })
+    res.status(400).json({ error: parsed.error.issues[0].message })
+    return
   }
 
   const { message, history } = parsed.data
@@ -425,7 +422,7 @@ assistantRouter.post('/chat', async (req, res): Promise<any> => {
     // небольшой контекст
     const recentHistory = history.slice(-8)
 
-    const messages: Groq.Chat.Completions.ChatCompletionMessageParam[] = [
+    const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: 'system', content: getSystemPrompt() },
       ...recentHistory.map((h) => ({ role: h.role, content: h.content })),
       { role: 'user', content: message },
@@ -436,13 +433,14 @@ assistantRouter.post('/chat', async (req, res): Promise<any> => {
     while (maxSteps > 0) {
       maxSteps--
 
-      const stream = await groq.chat.completions.create({
-        model: MODEL,
+      const stream = await deepseek.chat.completions.create({
+        model: DEEPSEEK_MODEL,
         messages,
         tools,
         tool_choice: 'auto',
         stream: true,
-      })
+        thinking: { type: 'disabled' },
+      } as OpenAI.Chat.Completions.ChatCompletionCreateParamsStreaming)
 
       let content = ''
       const toolCalls = new Map<number, { id: string; name: string; arguments: string }>()
